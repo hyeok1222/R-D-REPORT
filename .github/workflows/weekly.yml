@@ -30,10 +30,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - run: pip install google-genai
+      - run: pip install google-genai requests
 
       - run: python scripts/generate.py
         env:
+          TZ: Asia/Seoul
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
           INPUT_KEYWORD: ${{ inputs.keyword }}
