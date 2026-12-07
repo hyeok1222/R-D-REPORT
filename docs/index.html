@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>R&amp;D Pulse</title>
+  <title>R&amp;D 보고서</title>
   <style>
     body { margin: 0; font: 14px/1.6 "Noto Sans KR", system-ui, sans-serif; background: #f4f6fa; color: #1a2233; display: flex; min-height: 100vh; }
     aside { width: 280px; background: #0e1a30; color: #dbe3f5; padding: 16px; overflow: auto; box-sizing: border-box; }
@@ -16,8 +16,11 @@
     #msg { font-size: 12px; margin-top: 6px; color: #9ec5ff; word-break: keep-all; }
     .kw { padding: 8px 10px; border-radius: 8px; cursor: pointer; margin-bottom: 4px; }
     .kw.on { background: #1f4fd8; color: #fff; }
-    .it { padding: 8px 10px; border-radius: 8px; cursor: pointer; background: #16223b; margin-top: 6px; font-size: 12.5px; }
+    .it { padding: 8px 10px; border-radius: 8px; cursor: pointer; background: #16223b; margin-top: 6px; font-size: 12.5px; display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
     .it.on { outline: 1px solid #5b86ff; }
+    .it-txt { flex: 1; min-width: 0; }
+    .del-btn { background: transparent; border: 1px solid #4a2a38; color: #ff8a9b; border-radius: 4px; padding: 2px 6px; font-size: 11px; cursor: pointer; flex-shrink: 0; }
+    .del-btn:hover { background: #c92a42; color: #fff; border-color: #c92a42; }
     main { flex: 1; padding: 24px; max-width: 900px; min-width: 0; }
     main h1 { font-size: 21px; }
     main h2 { font-size: 16px; border-bottom: 1px solid #d9dfeb; padding-bottom: 4px; margin-top: 22px; }
@@ -32,7 +35,7 @@
 <body>
   <aside>
     <h1>
-      R&amp;D Pulse
+      R&amp;D 보고서
       <button class="sub-btn" id="setToken">토큰 설정</button>
     </h1>
     <div class="box">
@@ -47,6 +50,12 @@
   <main id="main"><p>왼쪽에서 보고서를 선택하거나 새 키워드를 입력해 생성하세요.</p></main>
   <script>
     const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const toB64 = s => btoa(unescape(encodeURIComponent(s)));
+    const getRepo = () => ({
+      owner: location.hostname.split('.')[0],
+      repo: location.pathname.split('/').filter(Boolean)[0] || 'id-pulse'
+    });
+
     function md(src) {
       const L = esc(src).split('\n');
       let o = '', t = 0, u = 0;
@@ -72,7 +81,7 @@
       return o;
     }
 
-    let idx = [], kw = null;
+    let idx = [], kw = null, curPath = null;
     async function init() {
       try { idx = await (await fetch('reports/index.json?t=' + Date.now())).json(); } catch (e) { idx = []; }
       kw = idx[0]?.id || null;
@@ -80,13 +89,87 @@
     }
     function draw() {
       const ks = [...new Map(idx.map(e => [e.id, e.keyword]))];
+      if (kw && !ks.some(([id]) => id === kw)) kw = ks[0]?.[0] || null;
       document.getElementById('kws').innerHTML = ks.map(([id, k]) => `<div class="kw ${id === kw ? 'on' : ''}" data-k="${esc(id)}">${esc(k)}</div>`).join('');
-      document.getElementById('list').innerHTML = idx.filter(e => e.id === kw).map(e => `<div class="it" data-p="${esc(e.path)}">${esc(e.date)}<br>${esc(e.title)}</div>`).join('');
+      document.getElementById('list').innerHTML = idx.filter(e => e.id === kw).map(e =>
+        `<div class="it ${e.path === curPath ? 'on' : ''}" data-p="${esc(e.path)}">
+          <div class="it-txt">${esc(e.date)}<br>${esc(e.title)}</div>
+          <button class="del-btn" data-del="${esc(e.path)}" title="보고서 삭제">삭제</button>
+        </div>`
+      ).join('');
     }
+
+    async function deleteReport(path) {
+      const msg = document.getElementById('msg');
+      const token = localStorage.getItem('gh_pat');
+      if (!token) { msg.textContent = '삭제하려면 먼저 [토큰 설정]에서 GitHub 토큰을 입력해 주세요.'; return; }
+      if (!confirm('이 보고서를 정말 삭제할까요?')) return;
+
+      const { owner, repo } = getRepo();
+      const headers = {
+        'Authorization': 'Bearer ' + token,
+        'Accept': 'application/vnd.github+json',
+        'Content-Type': 'application/json'
+      };
+      msg.textContent = '보고서 삭제 중...';
+
+      try {
+        // 1) index.json에서 목록 제거
+        const idxUrl = `https://api.github.com/repos/${owner}/${repo}/contents/docs/reports/index.json`;
+        const idxRes = await fetch(idxUrl, { headers });
+        if (!idxRes.ok) throw new Error(`권한 오류(${idxRes.status}): 토큰에 Contents(Read and write) 권한이 필요합니다.`);
+        const idxData = await idxRes.json();
+
+        const newIdx = idx.filter(e => e.path !== path);
+        const putRes = await fetch(idxUrl, {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({
+            message: `Delete report: ${path}`,
+            content: toB64(JSON.stringify(newIdx, null, 2)),
+            sha: idxData.sha
+          })
+        });
+        if (!putRes.ok) throw new Error(`목록 수정 실패(${putRes.status}): 토큰의 Contents 쓰기 권한을 확인하세요.`);
+
+        // 2) 실제 마크다운 파일 삭제
+        const fileUrl = `https://api.github.com/repos/${owner}/${repo}/contents/docs/reports/${path}`;
+        const fileRes = await fetch(fileUrl, { headers });
+        if (fileRes.ok) {
+          const fileData = await fileRes.json();
+          await fetch(fileUrl, {
+            method: 'DELETE',
+            headers,
+            body: JSON.stringify({
+              message: `Remove file: ${path}`,
+              sha: fileData.sha
+            })
+          });
+        }
+
+        idx = newIdx;
+        if (curPath === path) {
+          curPath = null;
+          document.getElementById('main').innerHTML = '<p>보고서가 삭제되었습니다. 왼쪽에서 다른 보고서를 선택하세요.</p>';
+        }
+        draw();
+        msg.textContent = '삭제 완료! (사이트 완전 반영까지 1분 정도 걸립니다.)';
+      } catch (err) {
+        msg.textContent = err.message || '삭제 중 오류가 발생했습니다.';
+      }
+    }
+
     document.addEventListener('click', async e => {
+      const del = e.target.closest('[data-del]');
+      if (del) {
+        e.stopPropagation();
+        await deleteReport(del.dataset.del);
+        return;
+      }
       const k = e.target.closest('[data-k]'), p = e.target.closest('[data-p]');
       if (k) { kw = k.dataset.k; draw(); }
       if (p) {
+        curPath = p.dataset.p;
         document.querySelectorAll('.it').forEach(x => x.classList.toggle('on', x === p));
         const t = await (await fetch('reports/' + p.dataset.p + '?t=' + Date.now())).text();
         document.getElementById('main').innerHTML = md(t);
@@ -111,8 +194,7 @@
       const token = localStorage.getItem('gh_pat');
       if (!token) { msg.textContent = '먼저 오른쪽 위 [토큰 설정]에서 GitHub 토큰을 입력해 주세요.'; return; }
 
-      const owner = location.hostname.split('.')[0];
-      const repo = location.pathname.split('/').filter(Boolean)[0] || 'id-pulse';
+      const { owner, repo } = getRepo();
       msg.textContent = '생성 요청 중...';
 
       try {
