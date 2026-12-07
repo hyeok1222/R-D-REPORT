@@ -4,10 +4,10 @@ import json
 import math
 import os
 import time
+import urllib.request
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from google import genai
-from google.genai import types
 
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 ROOT = Path(__file__).resolve().parent.parent
@@ -37,39 +37,95 @@ def make_id(keyword: str) -> str:
     return "kw_" + hashlib.md5(keyword.encode("utf-8")).hexdigest()[:8]
 
 
-def build_prompt(kw, bg, title, today, theme):
+def search_tavily(query: str, max_results: int = 5) -> list[dict]:
+    api_key = os.environ.get("TAVILY_API_KEY", "").strip()
+    if not api_key:
+        print("경고: TAVILY_API_KEY가 설정되지 않았습니다.")
+        return []
+
+    payload = json.dumps({
+        "api_key": api_key,
+        "query": query,
+        "search_depth": "basic",
+        "max_results": max_results,
+        "include_answer": False,
+    }).encode("utf-8")
+
+    req = urllib.request.Request(
+        "https://api.tavily.com/search",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as res:
+            data = json.loads(res.read().decode("utf-8"))
+            return data.get("results", [])
+    except Exception as e:
+        print(f"Tavily 검색 오류 ({query}): {e}")
+        return []
+
+
+def collect_web_data(kw: str, year: int) -> tuple[str, list[tuple[str, str]]]:
+    queries = [
+        f"{kw} 수처리 하수처리 폐수 환경기술 R&D 동향 {year}",
+        f"{kw} 환경부 KEITI 한국환경산업기술원 IRIS R&D 지원사업 공고 {year}",
+        f"{kw} 전처리 스크린 반송오니 SBR 물산업 해외 실증 {year}",
+    ]
+
+    seen_urls = set()
+    docs = []
+    sources = []
+
+    for q in queries:
+        for item in search_tavily(q, max_results=5):
+            url = item.get("url", "").strip()
+            title = item.get("title", "제목 없음").strip()
+            content = item.get("content", "").strip()
+            if not url or url in seen_urls:
+                continue
+            seen_urls.add(url)
+            sources.append((title, url))
+            docs.append(f"- 제목: {title}\n  URL: {url}\n  내용: {content[:600]}")
+
+    if not docs:
+        return "검색된 웹 자료가 없습니다.", []
+    return "\n\n".join(docs), sources
+
+
+def build_prompt(kw, bg, title, today, theme, web_context):
     bg_section = f"\n[추가 R&D 배경] {bg}" if bg else ""
     return f"""너는 수질·환경 설비 R&D 중소기업의 전담 기술·사업 동향 분석가다.
-키워드 "{kw}"에 대해 구글 검색으로 확인되는 사실만 근거로 보고서를 작성한다. 오늘은 {today:%Y-%m-%d}이다.
+반드시 아래 제공된 [실제 웹 검색 결과]만을 근거로 보고서를 작성한다. 오늘은 {today:%Y-%m-%d}이다.
 
 {PROFILE}{bg_section}
 
 [이번 회차 주제] {theme}
 
+[실제 웹 검색 결과]
+{web_context}
+
 [출력 형식 — Markdown]
 # {title}
 ## 1. 최신 기술 및 연구 동향
+([실제 웹 검색 결과]에서 확인된 구체적 사실 2~4건. 예산·지원금·효율(%)·연도 등 구체적 수치와 출처 링크 필수)
 ## 2. 주요 기업·기관 움직임
+(실제 발표·협약·실증·지원사업을 추진한 기관/기업의 구체적 움직임과 출처 링크)
 ## 3. 우리 R&D 적용 시사점 및 체크포인트
-(전처리 스크린, 반송오니 농축·물질분리, SBR 공법·해외 현지화와 연계해 차기 R&D 기획, 공정 고도화, 실증·사업화 아이디어를 구체적으로)
+(위 1~2번 팩트를 바탕으로 전처리 스크린, 반송오니 농축·물질분리, SBR 공법·해외 현지화와 연결되는 구체적 R&D 기획·실증 아이디어를 작성. 관련 없는 기술은 생략)
 ## 4. 키워드 관련 R&D 사업
-(표: 사업명 | 주관기관 | 공고·접수 기간 | 링크. 환경부(기후에너지환경부)·한국환경산업기술원(KEITI) 주관의 실증·사업화, 녹색혁신기업, 중소환경기업 사업화, 해외 현지화(동남아 등) 과제를 최상단에 배치)
-## 출처 목록
-(제목, 발행일, URL)
+(표: 사업명 | 주관기관 | 지원 규모·내용 | 공고·접수 기간 | 링크. 환경부·KEITI 주관 실증·사업화, 녹색혁신기업, 중소환경기업, 해외 현지화 과제를 최상단에 배치. 검색 결과에 실제 R&D 공고가 없으면 표 대신 "해당 기간 내 확인된 신규 R&D 공고 없음"으로 표기)
 
 [엄수 규칙]
-- 검색으로 확인되는 사실만 쓰고, 확인되지 않은 수치·일정·출처는 추측하지 말고 반드시 "확인 불가"로 표기한다.
-- 본문 핵심 내용마다 출처를 표기하고, 맨 아래 출처 목록을 정리한다.
-- 지난 보고 이후(최근 3~4일 이내) 새로 나온 동향과 공고를 최우선으로 반영한다.
+- [실제 웹 검색 결과]에 없는 기사, 수치, 사업명, 날짜, URL을 절대 창작하지 않는다.
+- 실제 확인된 URL이 없는 기사나 공고는 본문과 표에서 제외한다. "[URL 확인 불가]", "[링크 확인 불가]" 같은 표기는 절대 쓰지 않는다.
+- "효율 극대화", "중요성 강조", "추세임" 같은 원론적·추상적 문장을 피하고, 원문의 구체적 수치와 기관명을 적는다.
 - 한국어로 작성한다."""
 
 
 def main():
     now = dt.datetime.now(ZoneInfo("Asia/Seoul"))
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    cfg = types.GenerateContentConfig(
-        tools=[types.Tool(google_search=types.GoogleSearch())]
-    )
 
     OUT.mkdir(parents=True, exist_ok=True)
     index_path = OUT / "index.json"
@@ -97,36 +153,37 @@ def main():
     for i, k in enumerate(run_list):
         title = f"[{k['keyword']}] 동향 보고서 ({now.month}월 {week_of_month}주차, {now:%Y.%m.%d})"
         rel = f"{k['id']}/{now:%Y-%m-%d}.md"
-        if any(e["path"] == rel for e in index):
+
+        if not input_kw and any(e["path"] == rel for e in index):
             continue
+
+        web_context, sources = collect_web_data(k["keyword"], now.year)
 
         resp = client.models.generate_content(
             model=MODEL,
             contents=build_prompt(
-                k["keyword"], k.get("background", ""), title, now, theme
+                k["keyword"], k.get("background", ""), title, now, theme, web_context
             ),
         )
         text = resp.text or "확인 불가"
 
-        try:
-            chunks = resp.candidates[0].grounding_metadata.grounding_chunks or []
-            src = [f"- [{c.web.title}]({c.web.uri})" for c in chunks if c.web]
-            if src:
-                text += "\n\n## 검색 근거(자동 수집)\n" + "\n".join(src)
-        except Exception:
-            pass
+        if sources:
+            src_lines = [f"- [{t}]({u})" for t, u in sources]
+            text += "\n\n## 출처 목록 (자동 수집)\n" + "\n".join(src_lines)
 
         (OUT / k["id"]).mkdir(parents=True, exist_ok=True)
         (OUT / rel).write_text(text, "utf-8")
-        index.append(
-            {
-                "id": k["id"],
-                "keyword": k["keyword"],
-                "date": f"{now:%Y-%m-%d}",
-                "title": title,
-                "path": rel,
-            }
-        )
+
+        if not any(e["path"] == rel for e in index):
+            index.append(
+                {
+                    "id": k["id"],
+                    "keyword": k["keyword"],
+                    "date": f"{now:%Y-%m-%d}",
+                    "title": title,
+                    "path": rel,
+                }
+            )
 
         if i < len(run_list) - 1:
             time.sleep(10)
