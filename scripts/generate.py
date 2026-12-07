@@ -69,7 +69,44 @@ def search_serper(query: str, num: int = 10, tbs: str | None = None) -> list[dic
         return []
 
 
-def collect_web_data(kw: str) -> tuple[str, str, list[tuple[str, str]], set[str]]:
+def classify_date_status(title: str, snippet: str, date_str: str, today: dt.date) -> str:
+    """제목/발췌/날짜 문자열을 기준으로 과거 공고 여부를 1차 판별"""
+    combined = f"{title} {snippet} {date_str}"
+
+    # 마감/종료/과거 연도(2020~2025) 명시 패턴 점검
+    past_years = [str(y) for y in range(2015, today.year)]
+    has_past_year = any(re.search(rf"(?<!\d){y}(?:[년.\-/]|\s|$)", combined) for y in past_years)
+    has_current_year = bool(re.search(rf"(?<!\d){today.year}(?:[년.\-/]|\s|$)", combined))
+
+    # YYYY-MM-DD 또는 YYYY.MM.DD 날짜 추출 후 기준일과 비교
+    found_dates: list[dt.date] = []
+    for m in re.finditer(r"(20\d{2})[.\-/](\d{1,2})[.\-/](\d{1,2})", combined):
+        try:
+            d = dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            found_dates.append(d)
+        except ValueError:
+            continue
+
+    if found_dates:
+        max_date = max(found_dates)
+        # 공고 등록일/접수일 등이 있고 2026년 이전 날짜만 있는 경우
+        if max_date < dt.date(today.year, 1, 1) and not has_current_year:
+            return "과거_확실(이전연도)"
+        # '접수 마감일' 또는 '마감' 근처에 과거 날짜가 있는 경우
+        if re.search(r"(마감|접수기간|신청기간|종료)", combined):
+            if any(d < today for d in found_dates) and not any(d >= today for d in found_dates):
+                return "마감_가능성_높음"
+
+    if has_past_year and not has_current_year:
+        return "과거_연도_포함"
+
+    if re.search(r"(접수마감|모집마감|공고종료|선정결과|결과발표)", combined):
+        return "종료_또는_결과안내"
+
+    return "확인_필요"
+
+
+def collect_web_data(kw: str, today: dt.date) -> tuple[str, str, list[tuple[str, str]], set[str]]:
     exclude = "-site:blog.naver.com -site:cafe.naver.com -site:tistory.com -site:youtube.com -site:kin.naver.com"
     gov_sites = (
         "(site:keiti.re.kr OR site:iris.go.kr OR site:bizinfo.go.kr OR "
@@ -79,12 +116,12 @@ def collect_web_data(kw: str) -> tuple[str, str, list[tuple[str, str]], set[str]
 
     news_queries = [
         (f'{kw} ("수처리" OR "하수" OR "폐수" OR "오니" OR "스크린" OR "SBR" OR "환경") {exclude}', "qdr:m3"),
-        (f'{kw} ("실증" OR "상용화" OR "특허" OR "기술개발" OR "해외진출") {exclude}', None),
+        (f'{kw} ("실증" OR "상용화" OR "특허" OR "기술개발" OR "해외진출") {today.year} {exclude}', "qdr:m6"),
     ]
 
     gov_queries = [
-        (f'{kw} ("공고" OR "모집" OR "지원사업" OR "과제" OR "수요조사" OR "R&D") {gov_sites}', None),
-        (f'{kw} ("연구개발" OR "기술개발사업" OR "실증지원" OR "중소기업") ("공고" OR "접수" OR "마감" OR "신청기간") {exclude}', None),
+        (f'{kw} {today.year} ("공고" OR "모집" OR "지원사업" OR "과제" OR "R&D") {gov_sites}', "qdr:y"),
+        (f'{kw} {today.year} ("연구개발" OR "기술개발사업" OR "실증지원") ("공고" OR "접수" OR "신청기간") {exclude}', "qdr:y"),
     ]
 
     seen_urls: set[str] = set()
@@ -118,10 +155,17 @@ def collect_web_data(kw: str) -> tuple[str, str, list[tuple[str, str]], set[str]
             date_str = (item.get("date") or "").strip()
             if not url.startswith("http") or not title or url in seen_urls:
                 continue
+
+            status_hint = classify_date_status(title, snippet, date_str, today)
+            # 명백히 과거 연도(2024년 이하 등)이고 현재 연도 언급이 없는 공고는 제외
+            if status_hint == "과거_확실(이전연도)":
+                continue
+
             seen_urls.add(url)
             sources.append((f"[공고/자료] {title}", url))
             gov_docs.append(
                 f"- 공고/문서명: {title}\n"
+                f"  1차날짜판별: {status_hint}\n"
                 f"  검색표시날짜: {date_str or '미표기'}\n"
                 f"  URL: {url}\n"
                 f"  요약발췌: {snippet or '요약 없음'}"
@@ -174,23 +218,26 @@ def build_prompt(kw, bg, title, today, theme, news_text, gov_text):
 - 주력 분야(하수·분뇨·특수폐수, 전처리 스크린, 물질분리장치·반송오니 농축, SBR 공법·해외 현지화) 관점의 적용 포인트와 근거 출처를 정리한다.
 
 ## 4-1. 진행·예정 R&D 사업 (공식 출처 확인분)
-- 기준일({today_str}) 기준 진행 중이거나 예정이거나 마감일이 지나지 않은 사업만 표로 작성한다.
+- 기준일({today_str}) 기준 진행 중이거나 예정이며, 발췌 텍스트에서 마감일이 지나지 않았거나 현재 진행·예정임이 확인된 사업만 표로 작성한다.
+- 발췌 텍스트에 마감일이 없거나 과거 날짜만 보이면 `4-1`에 넣지 말고 `4-2` 또는 제외 처리한다.
 - 열 구성: `| 사업명 | 주관·공고기관 | 지원내용·규모·기간 | 신청기간·상태 | 출처 |`
 - 없으면 `현재 검색 결과에서 확인된 진행·예정 R&D 사업 공고가 없습니다.`라고 적는다.
 
 ## 4-2. 신청기간 경과 / 지난 R&D 사업 (참고용)
-- 기준일({today_str}) 이전 신청기간 종료 또는 과거 회차 공고는 이 표에 별도로 모은다.
+- 기준일({today_str}) 이전 신청기간 종료, 과거 회차 공고, 또는 날짜가 오래된 참고용 공고는 이 표에 별도로 모은다.
 - 열 구성: `| 사업명 (지난 과제) | 주관·공고기관 | 주요 내용 | 확인된 일정·기간 | 출처 |`
 - 없으면 `기준일({today_str}) 기준 신청기간이 지난 것으로 확인된 별도 공고가 없습니다.`라고 적는다.
 
 [절대 엄수 규칙]
 1. 출처 URL이 없는 문장이나 검색 결과에 없는 사업명·날짜·수치·기관명은 쓰지 않는다.
-2. URL은 검색 결과에 나온 값만 그대로 사용한다.
-3. 한국어로 작성한다."""
+2. 검색 결과(제목, 검색표시날짜, 요약발췌)에 없는 날짜를 추측하거나 지어내지 않는다. 일정이 불명확하면 '발췌 미확인'으로 적는다.
+3. URL은 검색 결과에 나온 값만 그대로 사용한다.
+4. 한국어로 작성한다."""
 
 
 def main():
     now = dt.datetime.now(ZoneInfo("Asia/Seoul"))
+    today = now.date()
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 
     OUT.mkdir(parents=True, exist_ok=True)
@@ -220,7 +267,7 @@ def main():
     stamp = now.strftime("%Y-%m-%d-%H%M%S") if input_kw else now.strftime("%Y-%m-%d")
     rel = f"{target['id']}/{stamp}.md"
 
-    news_text, gov_text, sources, allowed_urls = collect_web_data(target["keyword"])
+    news_text, gov_text, sources, allowed_urls = collect_web_data(target["keyword"], today)
 
     resp = client.models.generate_content(
         model=MODEL,
