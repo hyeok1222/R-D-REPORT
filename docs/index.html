@@ -62,11 +62,12 @@
       const il = s => s.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
         .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
       const cl = () => { if (t) { o += '</tbody></table></div>'; t = 0; } if (u) { o += '</ul>'; u = 0; } };
-      for (const l of L) {
-        let m;
-        if (/^\s*\|/.test(l)) {
-          if (/^\s*\|[\s:|-]+\|\s*$/.test(l)) continue;
-          const c = l.trim().replace(/^\||\|$/g, '').split('|').map(x => il(x.trim()));
+      for (const l of L)   {
+        if (m = l.match(/^(#{1,3})\s+(.*)/)) { cl(); o += `<h${m[1].length}>${il(m[2])}</h${m[1].length}>`; }
+        else if (m = l.match(/^\s*[-*]\s+(.*)/)) { if (!u) { o += '<ul>'; u = 1; } o += `<li>${il(m[1])}</li>`; }
+        else if (m = l.match(/^\s*\d+\.\s+(.*)/)) { if (!u) { o += '<ul>'; u = 1; } o += `<li>${il(m[1])}</li>`; }
+        else if (!l.trim()) cl();
+        else { cl(); o += `<p>${il(l)}</p>`; }
           if (!t) { cl(); o += '<div class="tw"><table><thead><tr>' + c.map(x => `<th>${x}</th>`).join('') + '</tr></thead><tbody>'; t = 1; }
           else o += '<tr>' + c.map(x => `<td>${x}</td>`).join('') + '</tr>';
           continue;
