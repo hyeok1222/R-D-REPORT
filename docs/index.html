@@ -12,6 +12,7 @@
     .box input { width: 100%; box-sizing: border-box; padding: 7px 8px; margin-bottom: 6px; border: 1px solid #2b3b5e; border-radius: 6px; background: #0e1a30; color: #fff; font-size: 13px; }
     .box button { width: 100%; padding: 8px; border: 0; border-radius: 6px; background: #1f4fd8; color: #fff; font-weight: 600; cursor: pointer; font-size: 13px; }
     .box button:hover { background: #2c5ef0; }
+    .box button:disabled { opacity: 0.6; cursor: not-allowed; }
     .sub-btn { background: transparent; border: 1px solid #35476e; color: #9fb4df; padding: 3px 7px; border-radius: 5px; font-size: 11px; cursor: pointer; }
     #msg { font-size: 12px; margin-top: 6px; color: #9ec5ff; word-break: keep-all; }
     .kw { padding: 8px 10px; border-radius: 8px; cursor: pointer; margin-bottom: 4px; }
@@ -36,12 +37,12 @@
   <aside>
     <h1>
       R&amp;D 보고서
-      <button class="sub-btn" id="setToken">토큰 설정</button>
+      <button class="sub-btn" id="setToken" type="button">토큰 설정</button>
     </h1>
     <div class="box">
-      <input id="kwIn" placeholder="새 키워드 입력 (예: 슬러지 감량화)">
-      <input id="bgIn" placeholder="추가 배경 (선택, 예: 탈수 효율)">
-      <button id="runBtn">보고서 생성 요청</button>
+      <input id="kwIn" placeholder="새 키워드 입력 (예: 반송오니 농축)">
+      <input id="bgIn" placeholder="추가 배경 (선택, 예: 고형물 회수율)">
+      <button id="runBtn" type="button">보고서 생성 요청</button>
       <div id="msg"></div>
     </div>
     <div id="kws"></div>
@@ -49,25 +50,24 @@
   </aside>
   <main id="main"><p>왼쪽에서 보고서를 선택하거나 새 키워드를 입력해 생성하세요.</p></main>
   <script>
-    const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const toB64 = s => btoa(unescape(encodeURIComponent(s)));
     const getRepo = () => ({
       owner: location.hostname.split('.')[0],
-      repo: location.pathname.split('/').filter(Boolean)[0] || 'id-pulse'
+      repo: location.pathname.split('/').filter(Boolean)[0] || 'R-D-REPORT'
     });
 
     function md(src) {
       const L = esc(src).split('\n');
       let o = '', t = 0, u = 0;
       const il = s => s.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
-        .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+        .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
       const cl = () => { if (t) { o += '</tbody></table></div>'; t = 0; } if (u) { o += '</ul>'; u = 0; } };
-      for (const l of L)   {
-        if (m = l.match(/^(#{1,3})\s+(.*)/)) { cl(); o += `<h${m[1].length}>${il(m[2])}</h${m[1].length}>`; }
-        else if (m = l.match(/^\s*[-*]\s+(.*)/)) { if (!u) { o += '<ul>'; u = 1; } o += `<li>${il(m[1])}</li>`; }
-        else if (m = l.match(/^\s*\d+\.\s+(.*)/)) { if (!u) { o += '<ul>'; u = 1; } o += `<li>${il(m[1])}</li>`; }
-        else if (!l.trim()) cl();
-        else { cl(); o += `<p>${il(l)}</p>`; }
+      for (const l of L) {
+        let m;
+        if (/^\s*\|/.test(l)) {
+          if (/^\s*\|[\s:|-]+\|\s*$/.test(l)) continue;
+          const c = l.trim().replace(/^\||\|$/g, '').split('|').map(x => il(x.trim()));
           if (!t) { cl(); o += '<div class="tw"><table><thead><tr>' + c.map(x => `<th>${x}</th>`).join('') + '</tr></thead><tbody>'; t = 1; }
           else o += '<tr>' + c.map(x => `<td>${x}</td>`).join('') + '</tr>';
           continue;
@@ -75,6 +75,7 @@
         if (t) cl();
         if (m = l.match(/^(#{1,3})\s+(.*)/)) { cl(); o += `<h${m[1].length}>${il(m[2])}</h${m[1].length}>`; }
         else if (m = l.match(/^\s*[-*]\s+(.*)/)) { if (!u) { o += '<ul>'; u = 1; } o += `<li>${il(m[1])}</li>`; }
+        else if (m = l.match(/^\s*\d+\.\s+(.*)/)) { if (!u) { o += '<ul>'; u = 1; } o += `<li>${il(m[1])}</li>`; }
         else if (!l.trim()) cl();
         else { cl(); o += `<p>${il(l)}</p>`; }
       }
@@ -95,14 +96,14 @@
       document.getElementById('list').innerHTML = idx.filter(e => e.id === kw).map(e =>
         `<div class="it ${e.path === curPath ? 'on' : ''}" data-p="${esc(e.path)}">
           <div class="it-txt">${esc(e.date)}<br>${esc(e.title)}</div>
-          <button class="del-btn" data-del="${esc(e.path)}" title="보고서 삭제">삭제</button>
+          <button class="del-btn" data-del="${esc(e.path)}" type="button" title="보고서 삭제">삭제</button>
         </div>`
       ).join('');
     }
 
     async function deleteReport(path) {
       const msg = document.getElementById('msg');
-      const token = localStorage.getItem('gh_pat');
+      const token = (localStorage.getItem('gh_pat') || '').trim();
       if (!token) { msg.textContent = '삭제하려면 먼저 [토큰 설정]에서 GitHub 토큰을 입력해 주세요.'; return; }
       if (!confirm('이 보고서를 정말 삭제할까요?')) return;
 
@@ -115,7 +116,6 @@
       msg.textContent = '보고서 삭제 중...';
 
       try {
-        // 1) index.json에서 목록 제거
         const idxUrl = `https://api.github.com/repos/${owner}/${repo}/contents/docs/reports/index.json`;
         const idxRes = await fetch(idxUrl, { headers });
         if (!idxRes.ok) throw new Error(`권한 오류(${idxRes.status}): 토큰에 Contents(Read and write) 권한이 필요합니다.`);
@@ -133,7 +133,6 @@
         });
         if (!putRes.ok) throw new Error(`목록 수정 실패(${putRes.status}): 토큰의 Contents 쓰기 권한을 확인하세요.`);
 
-        // 2) 실제 마크다운 파일 삭제
         const fileUrl = `https://api.github.com/repos/${owner}/${repo}/contents/docs/reports/${path}`;
         const fileRes = await fetch(fileUrl, { headers });
         if (fileRes.ok) {
@@ -154,7 +153,7 @@
           document.getElementById('main').innerHTML = '<p>보고서가 삭제되었습니다. 왼쪽에서 다른 보고서를 선택하세요.</p>';
         }
         draw();
-        msg.textContent = '삭제 완료! (사이트 완전 반영까지 1분 정도 걸립니다.)';
+        msg.textContent = '삭제 완료! (사이트 반영까지 1분 정도 걸립니다.)';
       } catch (err) {
         msg.textContent = err.message || '삭제 중 오류가 발생했습니다.';
       }
@@ -188,14 +187,16 @@
 
     document.getElementById('runBtn').onclick = async () => {
       const msg = document.getElementById('msg');
+      const btn = document.getElementById('runBtn');
       const keyword = document.getElementById('kwIn').value.trim();
       const background = document.getElementById('bgIn').value.trim();
       if (!keyword) { msg.textContent = '키워드를 입력해 주세요.'; return; }
 
-      const token = localStorage.getItem('gh_pat');
+      const token = (localStorage.getItem('gh_pat') || '').trim();
       if (!token) { msg.textContent = '먼저 오른쪽 위 [토큰 설정]에서 GitHub 토큰을 입력해 주세요.'; return; }
 
       const { owner, repo } = getRepo();
+      btn.disabled = true;
       msg.textContent = '생성 요청 중...';
 
       try {
@@ -213,10 +214,12 @@
           document.getElementById('kwIn').value = '';
           document.getElementById('bgIn').value = '';
         } else {
-          msg.textContent = `오류(${res.status}): 토큰 권한(Actions: Read and write)을 확인하세요.`;
+          msg.textContent = `오류(${res.status}): 토큰 권한(Actions: Read and write) 또는 저장소 이름을 확인하세요.`;
         }
       } catch (err) {
-        msg.textContent = '요청 실패: 네트워크 또는 주소를 확인하세요.';
+        msg.textContent = '요청 실패: ' + (err.message || '네트워크 또는 주소를 확인하세요.');
+      } finally {
+        btn.disabled = false;
       }
     };
 
