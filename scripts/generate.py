@@ -11,7 +11,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 from google import genai
 
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash")
 DEFAULT_AUTO_KEYWORD = "물분야"
 
 ROOT = Path(__file__).resolve().parent.parent
