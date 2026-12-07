@@ -1,0 +1,38 @@
+name: weekly-report
+
+on:
+  schedule:
+    - cron: "20 23 * * 0"
+  workflow_dispatch:
+    inputs:
+      keyword:
+        description: "생성할 키워드 (비워두면 전체 실행)"
+        required: false
+        default: ""
+      background:
+        description: "추가 R&D 배경 (선택)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install google-genai
+      - run: python scripts/generate.py
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          INPUT_KEYWORD: ${{ inputs.keyword }}
+          INPUT_BACKGROUND: ${{ inputs.background }}
+      - run: |
+          git config user.name "rd-pulse-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add docs keywords.json
+          git diff --cached --quiet || (git commit -m "update report" && git push)
