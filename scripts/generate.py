@@ -27,100 +27,127 @@ PROFILE = """[우리 회사 R&D 프로필]
 핵심 기술:
 1) 전처리 스크린(다단·고효율 스크린) 기반 유입부하 경감 (공공하수·분뇨처리시설 현장 맞춤형)
 2) 물질분리장치 기반 반송오니 농축 및 최적 하수처리시스템
-3) SBR 공법 기반 병원폐수 등 특수폐수 처리 및 동남아 등 해외 현지화
-정부지원 수행 역량:
-- 환경부(기후에너지환경부)·한국환경산업기술원(KEITI) 주관 환경기술 개발 및 실증·사업화 과제 다수 수행
-- 녹색기업 기술혁신·성장지원, 중소환경기업 사업화, 해외 현지화 공동사업화 분야 경험 보유"""
+3) SBR 공법 기반 병원폐수 등 특수폐수 처리 및 동남아 등 해외 현지화"""
 
 
 def make_id(keyword: str) -> str:
     return "kw_" + hashlib.md5(keyword.encode("utf-8")).hexdigest()[:8]
 
 
-def search_tavily(query: str, max_results: int = 5) -> list[dict]:
-    api_key = os.environ.get("TAVILY_API_KEY", "").strip()
+def search_serper(query: str, num: int = 8, tbs: str | None = None) -> list[dict]:
+    api_key = os.environ.get("SERPER_API_KEY", "").strip()
     if not api_key:
-        print("경고: TAVILY_API_KEY가 설정되지 않았습니다.")
-        return []
+        raise RuntimeError("SERPER_API_KEY가 깃허브 Secrets 또는 Workflow에 설정되지 않았습니다.")
 
-    payload = json.dumps({
-        "api_key": api_key,
-        "query": query,
-        "search_depth": "basic",
-        "max_results": max_results,
-        "include_answer": False,
-    }).encode("utf-8")
+    body = {
+        "q": query,
+        "gl": "kr",
+        "hl": "ko",
+        "num": num,
+    }
+    if tbs:
+        body["tbs"] = tbs
 
     req = urllib.request.Request(
-        "https://api.tavily.com/search",
-        data=payload,
-        headers={"Content-Type": "application/json"},
+        "https://google.serper.dev/search",
+        data=json.dumps(body).encode("utf-8"),
+        headers={
+            "X-API-KEY": api_key,
+            "Content-Type": "application/json",
+        },
         method="POST",
     )
     try:
         with urllib.request.urlopen(req, timeout=20) as res:
             data = json.loads(res.read().decode("utf-8"))
-            return data.get("results", [])
+            return data.get("organic", [])
     except Exception as e:
-        print(f"Tavily 검색 오류 ({query}): {e}")
+        print(f"Serper 검색 오류 ({query}): {e}")
         return []
 
 
-def collect_web_data(kw: str, year: int) -> tuple[str, list[tuple[str, str]]]:
-    queries = [
-        f"{kw} 수처리 하수처리 폐수 환경기술 R&D 동향 {year}",
-        f"{kw} 환경부 KEITI 한국환경산업기술원 IRIS R&D 지원사업 공고 {year}",
-        f"{kw} 전처리 스크린 반송오니 SBR 물산업 해외 실증 {year}",
+def collect_web_data(kw: str, year: int) -> tuple[str, str, list[tuple[str, str]]]:
+    # 블로그·카페·SNS 등 비공식/홍보성 글 차단
+    exclude = "-site:blog.naver.com -site:cafe.naver.com -site:tistory.com -site:youtube.com -site:kin.naver.com"
+    # 한국 정부·공공기관 R&D 공고 공식 사이트 지정
+    gov_sites = "(site:keiti.re.kr OR site:iris.go.kr OR site:bizinfo.go.kr OR site:me.go.kr OR site:ntis.go.kr OR site:ecosq.or.kr OR site:mss.go.kr)"
+
+    # 1) 최신 뉴스·기술 동향 (최근 1개월)
+    news_queries = [
+        f'{kw} ("수처리" OR "하수처리" OR "폐수" OR "환경기술" OR "물산업") R&D {year} {exclude}',
+        f'{kw} ("전처리" OR "오니" OR "SBR" OR "해외 실증" OR "중소환경기업") {year} {exclude}',
+    ]
+    # 2) 정부·공공기관 R&D 공고 집중 검색 (최근 3개월)
+    gov_queries = [
+        f'{kw} ("공고" OR "모집" OR "지원사업" OR "수요조사") {year} {gov_sites}',
+        f'("환경기술" OR "중소환경기업" OR "녹색혁신기업" OR "수처리") ("공고" OR "지원사업") {year} {gov_sites}',
     ]
 
     seen_urls = set()
-    docs = []
+    news_docs = []
+    gov_docs = []
     sources = []
 
-    for q in queries:
-        for item in search_tavily(q, max_results=5):
-            url = item.get("url", "").strip()
+    for q in news_queries:
+        for item in search_serper(q, num=6, tbs="qdr:m"):
+            url = item.get("link", "").strip()
             title = item.get("title", "제목 없음").strip()
-            content = item.get("content", "").strip()
+            snippet = item.get("snippet", "").strip()
+            date_str = item.get("date", "")
             if not url or url in seen_urls:
                 continue
             seen_urls.add(url)
             sources.append((title, url))
-            docs.append(f"- 제목: {title}\n  URL: {url}\n  내용: {content[:600]}")
+            news_docs.append(f"- 제목: {title}\n  날짜: {date_str}\n  URL: {url}\n  요약: {snippet}")
 
-    if not docs:
-        return "검색된 웹 자료가 없습니다.", []
-    return "\n\n".join(docs), sources
+    for q in gov_queries:
+        for item in search_serper(q, num=8, tbs="qdr:m3"):
+            url = item.get("link", "").strip()
+            title = item.get("title", "제목 없음").strip()
+            snippet = item.get("snippet", "").strip()
+            date_str = item.get("date", "")
+            if not url or url in seen_urls:
+                continue
+            seen_urls.add(url)
+            sources.append((f"[공식] {title}", url))
+            gov_docs.append(f"- 공고명: {title}\n  날짜: {date_str}\n  URL: {url}\n  요약: {snippet}")
+
+    news_text = "\n\n".join(news_docs) if news_docs else "없음"
+    gov_text = "\n\n".join(gov_docs) if gov_docs else "없음"
+    return news_text, gov_text, sources
 
 
-def build_prompt(kw, bg, title, today, theme, web_context):
+def build_prompt(kw, bg, title, today, theme, news_text, gov_text):
     bg_section = f"\n[추가 R&D 배경] {bg}" if bg else ""
-    return f"""너는 수질·환경 설비 R&D 중소기업의 전담 기술·사업 동향 분석가다.
-반드시 아래 제공된 [실제 웹 검색 결과]만을 근거로 보고서를 작성한다. 오늘은 {today:%Y-%m-%d}이다.
+    return f"""너는 수질·환경 설비 R&D 중소기업의 팩트체크 전문 기술·사업 동향 분석가다.
+반드시 아래 제공된 [구글 최신 뉴스·동향 검색 결과]와 [정부·공공기관 R&D 공고 검색 결과]에 적힌 사실만 근거로 보고서를 작성한다. 오늘은 {today:%Y-%m-%d}이다.
 
 {PROFILE}{bg_section}
 
 [이번 회차 주제] {theme}
 
-[실제 웹 검색 결과]
-{web_context}
+[구글 최신 뉴스·동향 검색 결과]
+{news_text}
+
+[정부·공공기관 R&D 공고 검색 결과]
+{gov_text}
 
 [출력 형식 — Markdown]
 # {title}
 ## 1. 최신 기술 및 연구 동향
-([실제 웹 검색 결과]에서 확인된 구체적 사실 2~4건. 예산·지원금·효율(%)·연도 등 구체적 수치와 출처 링크 필수)
+([구글 최신 뉴스·동향 검색 결과]에서 확인된 구체적 사실 2~4건. 원문에 있는 수치·기관명·날짜와 클릭 가능한 [출처](URL) 필수)
 ## 2. 주요 기업·기관 움직임
-(실제 발표·협약·실증·지원사업을 추진한 기관/기업의 구체적 움직임과 출처 링크)
+(실제 확인된 기관/기업의 발표·협약·실증 내용과 클릭 가능한 [출처](URL) 필수)
 ## 3. 우리 R&D 적용 시사점 및 체크포인트
-(위 1~2번 팩트를 바탕으로 전처리 스크린, 반송오니 농축·물질분리, SBR 공법·해외 현지화와 연결되는 구체적 R&D 기획·실증 아이디어를 작성. 관련 없는 기술은 생략)
-## 4. 키워드 관련 R&D 사업
-(표: 사업명 | 주관기관 | 지원 규모·내용 | 공고·접수 기간 | 링크. 환경부·KEITI 주관 실증·사업화, 녹색혁신기업, 중소환경기업, 해외 현지화 과제를 최상단에 배치. 검색 결과에 실제 R&D 공고가 없으면 표 대신 "해당 기간 내 확인된 신규 R&D 공고 없음"으로 표기)
+(위 1~2번 팩트를 바탕으로 전처리 스크린, 반송오니 농축·물질분리, SBR 공법·해외 현지화와 연결되는 구체적 아이디어 작성)
+## 4. 키워드 관련 R&D 사업 (공식 기관 확인분)
+([정부·공공기관 R&D 공고 검색 결과]에서 실제 R&D·지원사업·수요조사 공고만 표로 작성: 사업명 | 주관기관 | 주요 내용·일정 | 링크.
+검색 결과에 실제 공고가 없으면 표 대신 "현재 공식 기관에서 확인된 신규 R&D 공고가 없습니다."라고 적는다.)
 
-[엄수 규칙]
-- [실제 웹 검색 결과]에 없는 기사, 수치, 사업명, 날짜, URL을 절대 창작하지 않는다.
-- 실제 확인된 URL이 없는 기사나 공고는 본문과 표에서 제외한다. "[URL 확인 불가]", "[링크 확인 불가]" 같은 표기는 절대 쓰지 않는다.
-- "효율 극대화", "중요성 강조", "추세임" 같은 원론적·추상적 문장을 피하고, 원문의 구체적 수치와 기관명을 적는다.
-- 한국어로 작성한다."""
+[절대 엄수 규칙]
+1. "확인 불가"라는 표현을 절대 쓰지 않는다. 검색 결과에 없는 사업명·날짜·수치·URL은 아예 쓰지 않는다.
+2. 자료에 없는 URL을 지어내지 말고, 반드시 제공된 `URL:` 값을 그대로 `[바로가기](URL)` 형태로 넣는다.
+3. 한국어로 작성한다."""
 
 
 def main():
@@ -157,19 +184,19 @@ def main():
         if not input_kw and any(e["path"] == rel for e in index):
             continue
 
-        web_context, sources = collect_web_data(k["keyword"], now.year)
+        news_text, gov_text, sources = collect_web_data(k["keyword"], now.year)
 
         resp = client.models.generate_content(
             model=MODEL,
             contents=build_prompt(
-                k["keyword"], k.get("background", ""), title, now, theme, web_context
+                k["keyword"], k.get("background", ""), title, now, theme, news_text, gov_text
             ),
         )
-        text = resp.text or "확인 불가"
+        text = resp.text or "보고서 생성 실패"
 
         if sources:
             src_lines = [f"- [{t}]({u})" for t, u in sources]
-            text += "\n\n## 출처 목록 (자동 수집)\n" + "\n".join(src_lines)
+            text += "\n\n## 검증된 출처 목록 (구글 검색 자동 수집)\n" + "\n".join(src_lines)
 
         (OUT / k["id"]).mkdir(parents=True, exist_ok=True)
         (OUT / rel).write_text(text, "utf-8")
