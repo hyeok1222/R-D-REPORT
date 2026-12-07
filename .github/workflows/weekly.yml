@@ -1,15 +1,14 @@
-
 name: weekly-report
 
 on:
   schedule:
-    # 한국 시간 매주 월요일 오전 8시 20분
+    # 한국 시간(KST) 매주 월요일 오전 8시 20분 (UTC 일요일 23:20)
     - cron: "20 23 * * 0"
 
   workflow_dispatch:
     inputs:
       keyword:
-        description: "생성할 키워드 (비워두면 전체 실행)"
+        description: "생성할 키워드 (비워두면 기본 물분야 실행)"
         required: false
         default: ""
       background:
@@ -43,5 +42,9 @@ jobs:
       - run: |
           git config user.name "rd-pulse-bot"
           git config user.email "bot@users.noreply.github.com"
-          git add docs keywords.json
-          git diff --cached --quiet || (git commit -m "update weekly report" && git push)
+          git add -A docs keywords.json || true
+          git diff --cached --quiet || (
+            git commit -m "update weekly report" &&
+            git pull --rebase --autostash origin main &&
+            git push
+          )
