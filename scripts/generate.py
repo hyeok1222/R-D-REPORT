@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from google import genai
 from google.genai import types
 
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "reports"
 KW_PATH = ROOT / "keywords.json"
