@@ -1,8 +1,11 @@
+
 name: weekly-report
 
 on:
   schedule:
+    # 한국 시간 매주 월요일 오전 8시 20분
     - cron: "20 23 * * 0"
+
   workflow_dispatch:
     inputs:
       keyword:
@@ -20,20 +23,25 @@ permissions:
 jobs:
   run:
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
       - run: pip install google-genai
+
       - run: python scripts/generate.py
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
           INPUT_KEYWORD: ${{ inputs.keyword }}
           INPUT_BACKGROUND: ${{ inputs.background }}
+
       - run: |
           git config user.name "rd-pulse-bot"
           git config user.email "bot@users.noreply.github.com"
           git add docs keywords.json
-          git diff --cached --quiet || (git commit -m "update report" && git push)
+          git diff --cached --quiet || (git commit -m "update weekly report" && git push)
