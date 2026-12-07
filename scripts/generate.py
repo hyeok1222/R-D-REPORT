@@ -105,7 +105,6 @@ def main():
             contents=build_prompt(
                 k["keyword"], k.get("background", ""), title, now, theme
             ),
-            config=cfg,
         )
         text = resp.text or "확인 불가"
 
