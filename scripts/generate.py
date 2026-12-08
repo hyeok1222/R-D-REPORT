@@ -26,12 +26,12 @@ THEMES = [
     "로드맵 종합·R&D 적용 전략",
 ]
 
-PROFILE = """[우리 회사 R&D 프로필]
+PROFILE = """[기준 기업·기술 프로필: ㈜에싸 (ESSA, www.essa.co.kr)]
 주력 분야: 하수·분뇨·특수폐수 처리 설비 및 공정 고도화, 해외 현지화
-핵심 기술:
-1) 전처리 스크린(다단·고효율 스크린) 기반 유입부하 경감 (공공하수·분뇨처리시설 현장 맞춤형)
+공식 핵심 기술 및 제품군:
+1) 전처리 스크린(다단·고효율 스크린, 3방향 스크린 등) 기반 유입부하 경감 (공공하수·분뇨처리시설 현장 맞춤형)
 2) 물질분리장치 기반 반송오니 농축 및 최적 하수처리시스템
-3) SBR 공법 기반 병원폐수 등 특수폐수 처리 및 동남아 등 해외 현지화"""
+3) ESSA 공법 및 SBR 공법 기반 병원폐수 등 특수폐수 처리 및 동남아 등 해외 현지화"""
 
 
 def make_id(keyword: str) -> str:
@@ -72,7 +72,6 @@ def search_serper(query: str, num: int = 10, tbs: str | None = None) -> list[dic
 
 def fetch_page_date_context(url: str) -> str:
     """공고 원문 페이지에 가볍게 접속해 날짜·접수기간 주변 텍스트를 추출"""
-    # PDF나 바이너리 다운로드 링크는 건너뜀
     if re.search(r"\.(pdf|hwp|hwpx|zip|xlsx?|docx?)($|\?)", url, re.IGNORECASE):
         return ""
     try:
@@ -88,13 +87,11 @@ def fetch_page_date_context(url: str) -> str:
                 return ""
             raw = res.read(150_000).decode("utf-8", errors="ignore")
 
-        # 스크립트·스타일 제거 후 평문 추출
         cleaned = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", raw, flags=re.DOTALL | re.IGNORECASE)
         cleaned = re.sub(r"<[^>]+>", " ", cleaned)
         cleaned = html.unescape(cleaned)
         cleaned = re.sub(r"\s+", " ", cleaned).strip()
 
-        # 접수/신청/공고/마감 키워드 주변 120자씩 최대 3곳 추출
         snippets: list[str] = []
         for m in re.finditer(r"(접수기간|신청기간|접수\s*마감|공고기간|공고\s*등록일|모집기간|제출기한)", cleaned):
             start = max(0, m.start() - 30)
@@ -114,20 +111,15 @@ def build_expanded_gov_queries(kw: str, year: int) -> list[tuple[str, str | None
     """입력 키워드 + 우리 회사 도메인(수처리/환경/실증)을 결합한 다중 R&D 검색 쿼리 생성"""
     exclude = "-site:blog.naver.com -site:cafe.naver.com -site:tistory.com -site:youtube.com -site:kin.naver.com"
     core_gov = "(site:iris.go.kr OR site:keiti.re.kr OR site:bizinfo.go.kr OR site:ntis.go.kr OR site:k-startup.go.kr)"
-    ministry_gov = "(site:me.go.kr OR site:mss.go.kr OR site:motie.go.kr OR site:kipot.or.kr OR site:kiat.or.kr OR site:keit.re.kr)"
+    ministry_gov = "(site:me.go.kr OR site:mss.go.kr OR site:motie.go.kr OR site:kipot.or.kr OR site:kiat.or.kr OR site:keit.re.kr OR site:kwater.or.kr OR site:keco.or.kr OR site:kwcc.or.kr OR site:kwp.or.kr)"
 
-    # 입력 키워드가 '물분야'처럼 포괄적인 경우 도메인 세부 키워드로 확장
     domain_terms = '("수처리" OR "하수" OR "폐수" OR "환경기술" OR "물산업" OR "녹색기술")'
-    target_clause = domain_terms if kw in ("물분야", "환경", "수처리") else f'("{kw}" OR {domain_terms})'
+    target_clause = domain_terms if kw in ("물분야", "환경", "수처리", "폐수", "하수", "물") else f'("{kw}" OR {domain_terms})'
 
     return [
-        # 1. 입력 키워드 직접 매칭 (공고 포털 중심)
         (f'"{kw}" {year} ("모집공고" OR "신규과제" OR "지원사업" OR "수요조사" OR "시행계획") {core_gov}', "qdr:y"),
-        # 2. 입력 키워드 + 당사 주력 분야(수처리/폐수/환경기술) 교차 R&D 검색
         (f'"{kw}" {target_clause} ("R&D" OR "기술개발" OR "실증" OR "사업화") ("공고" OR "모집") {year} {exclude}', "qdr:y"),
-        # 3. 환경부·산자부·중기부 산하 R&D 전담기관 공고 검색
         (f'{target_clause} ("신규과제" OR "모집공고" OR "통합공고" OR "지원사업") {year} {ministry_gov}', "qdr:m6"),
-        # 4. 해외 현지실증 / 환경설비 R&D 특화 검색
         (f'("해외 현지실증" OR "녹색기술" OR "환경산업" OR "물산업") ("신규과제" OR "모집공고" OR "지원사업") {year} {exclude}', "qdr:m6"),
     ]
 
@@ -164,7 +156,7 @@ def classify_date_status(text: str, today: dt.date) -> str:
     return "일정_확인필요"
 
 
-def collect_web_data(kw: str, today: dt.date) -> tuple[str, str, list[tuple[str, str]], set[str]]:
+def collect_web_data(kw: str, today: dt.date) -> tuple[str, str, list[tuple[str, str, str]], set[str]]:
     exclude = "-site:blog.naver.com -site:cafe.naver.com -site:tistory.com -site:youtube.com -site:kin.naver.com"
 
     news_queries = [
@@ -176,7 +168,7 @@ def collect_web_data(kw: str, today: dt.date) -> tuple[str, str, list[tuple[str,
     seen_urls: set[str] = set()
     news_docs: list[str] = []
     gov_docs: list[str] = []
-    sources: list[tuple[str, str]] = []
+    sources: list[tuple[str, str, str]] = []  # (title, url, date_str)
 
     for q, tbs in news_queries:
         for item in search_serper(q, num=8, tbs=tbs):
@@ -187,10 +179,10 @@ def collect_web_data(kw: str, today: dt.date) -> tuple[str, str, list[tuple[str,
             if not url.startswith("http") or not title or url in seen_urls:
                 continue
             seen_urls.add(url)
-            sources.append((title, url))
+            sources.append((title, url, date_str or "확인 불가"))
             news_docs.append(
                 f"- 제목: {title}\n"
-                f"  검색표시날짜: {date_str or '미표기'}\n"
+                f"  검색표시날짜: {date_str or '확인 불가'}\n"
                 f"  URL: {url}\n"
                 f"  요약발췌: {snippet or '요약 없음'}"
             )
@@ -207,7 +199,6 @@ def collect_web_data(kw: str, today: dt.date) -> tuple[str, str, list[tuple[str,
             raw_gov_items.append(item)
         time.sleep(0.4)
 
-    # 상위 12개 공고 후보에 대해 원문 페이지 날짜 정보 보강
     for idx, item in enumerate(raw_gov_items[:15]):
         url = (item.get("link") or "").strip()
         title = (item.get("title") or "").strip()
@@ -221,11 +212,11 @@ def collect_web_data(kw: str, today: dt.date) -> tuple[str, str, list[tuple[str,
         if status_hint == "과거_확실(이전연도)":
             continue
 
-        sources.append((f"[공고/자료] {title}", url))
+        sources.append((f"[공고/자료] {title}", url, date_str or "확인 불가"))
         gov_docs.append(
             f"- 공고/문서명: {title}\n"
             f"  1차날짜판별: {status_hint}\n"
-            f"  검색표시날짜: {date_str or '미표기'}\n"
+            f"  검색표시날짜: {date_str or '확인 불가'}\n"
             f"  원문일정발췌: {page_date_info or '원문 일정 미추출'}\n"
             f"  URL: {url}\n"
             f"  요약발췌: {snippet or '요약 없음'}"
@@ -250,7 +241,7 @@ def sanitize_unverified_links(markdown_text: str, allowed_urls: set[str]) -> str
 def build_prompt(kw, bg, title, today, theme, news_text, gov_text):
     bg_section = f"\n[추가 R&D 배경] {bg}" if bg else ""
     today_str = today.strftime("%Y-%m-%d")
-    return f"""너는 수질·환경 설비 R&D 중소기업의 팩트체크 전문 기술·R&D 사업 분석가다.
+    return f"""너는 수질·환경 설비 R&D 중소기업(㈜에싸)의 팩트체크 전문 기술·R&D 사업 분석가다.
 기준일은 오늘({today_str})이다.
 반드시 아래 제공된 [기술·동향 검색 결과]와 [R&D 사업·공고 검색 결과]에 명시된 사실과 URL만 근거로 작성하라.
 
@@ -268,30 +259,39 @@ def build_prompt(kw, bg, title, today, theme, news_text, gov_text):
 # {title}
 
 ## 1. 최신 기술 및 연구 동향
-- 검색 결과에서 확인된 구체적 사실만 작성하고, 각 항목에 [출처](URL)를 표기한다.
+- 기준일({today_str}) 기준 최근 3~4일 이내 신규 동향을 최우선으로 반영하고, 검색 결과에서 확인된 구체적 사실만 작성한다.
+- 가독성을 위해 본문 문장 뒤에는 긴 URL을 직접 넣지 말고, 항목 끝에는 `[1-1]`, `[1-2]`처럼 짧은 번호만 붙인다.
 
 ## 2. 주요 기업·기관 움직임
-- 실제 확인된 기업·기관·연구기관의 동향과 [출처](URL)를 작성한다.
+- 실제 확인된 기업·기관·연구기관의 동향을 작성한다.
+- 본문 문장 뒤에는 긴 URL을 직접 넣지 말고, 항목 끝에는 `[2-1]`, `[2-2]`처럼 짧은 번호만 붙인다.
 
-## 3. 우리 R&D 적용 시사점 및 체크포인트
-- 주력 분야(하수·분뇨·특수폐수, 전처리 스크린, 물질분리장치·반송오니 농축, SBR 공법·해외 현지화) 관점의 적용 포인트와 근거 출처를 정리한다.
+## 3. ㈜에싸 R&D 적용 시사점 및 체크포인트
+- 공식 보유 기술·제품군(전처리 스크린, 물질분리장치·반송오니 농축, ESSA 공법·SBR 공법 및 해외 현지화) 기준 차기 R&D 기획, 공정 고도화, 실증·사업화 아이디어 및 실행 체크포인트를 정리한다.
+- 본문에는 긴 URL을 넣지 않는다.
 
-## 4-1. 진행·예정 R&D 사업 (공식 출처 확인분)
-- 기준일({today_str}) 기준 진행 중이거나 예정이며, 요약발췌 또는 원문일정발췌에서 마감일이 지나지 않았거나 현재 모집·수요조사 중임이 확인된 사업만 표로 작성한다.
-- 1차날짜판별이 '마감_경과', '과거_연도_포함', '종료_또는_결과안내'인 항목이나 날짜 근거가 전혀 없는 항목은 `4-1`에 넣지 않는다.
-- 열 구성: `| 사업명 | 주관·공고기관 | 지원내용·규모·기간 | 신청기간·상태 | 출처 |`
+## 4. 키워드 관련 R&D 사업
+### 4-1. 접수 진행 중 또는 일정 확인 사업 (기준일: {today_str})
+- 기후에너지환경부(환경부)·한국환경산업기술원(KEITI) 주관 중소기업 적합 과제를 최상단에 배치하고, 기준일({today_str}) 기준 마감일이 지나지 않았거나 진행·예정인 사업만 표로 작성한다.
+- 열 구성: `| 사업명 | 주관기관 | 공고·접수 기간 | 링크 |`
+- 공고·접수 기간 열에는 `공고일: ... / 접수 시작일: ... / 접수 마감일: ...` 형태로 상세히 적고, 누락된 항목은 `'확인 불가'`로 표기한다.
 - 없으면 `현재 검색 결과에서 확인된 진행·예정 R&D 사업 공고가 없습니다.`라고 적는다.
 
-## 4-2. 신청기간 경과 / 지난 R&D 사업 (참고용)
-- 기준일({today_str}) 이전 신청기간이 종료되었거나, 연례 사업으로 차년도 공고 대비가 필요한 참고용 R&D 사업은 이 표에 모은다.
-- 열 구성: `| 사업명 (지난 과제) | 주관·공고기관 | 주요 내용 | 확인된 일정·기간 | 출처 |`
+### 4-2. 마감일 경과 및 과거 공고 (별도 분리 표기)
+- 기준일({today_str}) 이전 접수 마감일이 지났거나 과거 회차·연도 공고는 이 표에 별도로 모은다.
+- 열 구성: `| 사업명 | 주관기관 | 공고·접수 기간 | 링크 |`
+- 공고·접수 기간 열에는 `공고일: ... / 접수 시작일: ... / 접수 마감일: ... (마감 경과)` 형태로 적고, 누락된 항목은 `'확인 불가'`로 표기한다.
 - 없으면 `기준일({today_str}) 기준 신청기간이 지난 것으로 확인된 별도 공고가 없습니다.`라고 적는다.
 
+## 검증된 출처 목록
+- 본문에 사용된 출처들을 아래 형식으로 빠짐없이 정리한다.
+- 각 줄마다 **어느 항목(`1-1`, `2-2`, `4-1` 등)의 어떤 내용에 쓰인 출처인지**를 먼저 적고, 이어서 제목·발행일·URL을 표기한다.
+- 형식: `- **[1-1] (어떤 내용의 출처인지 요약)** — [제목](URL) | 발행일: YYYY-MM-DD(또는 확인 불가)`
+
 [절대 엄수 규칙]
-1. 출처 URL이 없는 문장이나 검색 결과에 없는 사업명·날짜·수치·기관명은 쓰지 않는다.
-2. 검색 결과(제목, 검색표시날짜, 원문일정발췌, 요약발췌)에 없는 날짜를 추측하거나 지어내지 않는다. 일정이 불명확하면 '발췌 미확인'으로 적는다.
-3. URL은 검색 결과에 나온 값만 그대로 사용한다.
-4. 한국어로 작성한다."""
+1. 검색 결과에 없는 사실·사업명·날짜·수치·URL은 절대 지어내지 않는다.
+2. 1·2·3번 본문에는 `https://` 전체 주소를 길게 나열하지 말고, 출처는 반드시 하단 `검증된 출처 목록`에 위치·내용 설명과 함께 모은다.
+3. URL은 검색 결과에 나온 값만 그대로 사용하고, 한국어로 작성한다."""
 
 
 def main():
@@ -336,9 +336,12 @@ def main():
     raw_text = resp.text or "보고서 생성 실패"
     text = sanitize_unverified_links(raw_text, allowed_urls)
 
-    if sources:
-        src_lines = [f"- [{t}]({u})" for t, u in sources]
-        text += "\n\n## 검증된 출처 목록 (검색 수집 URL)\n" + "\n".join(src_lines)
+    if "## 검증된 출처 목록" not in text and sources:
+        src_lines = [
+            f"- **[수집자료] 검색 수집 출처** — [{t}]({u}) | 발행일: {d}"
+            for t, u, d in sources
+        ]
+        text += "\n\n## 검증된 출처 목록\n" + "\n".join(src_lines)
 
     (OUT / target["id"]).mkdir(parents=True, exist_ok=True)
     (OUT / rel).write_text(text, "utf-8")
