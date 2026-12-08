@@ -27,11 +27,14 @@ THEMES = [
 ]
 
 PROFILE = """[기준 기업·기술 프로필: ㈜에싸 (ESSA, www.essa.co.kr)]
-주력 분야: 하수·분뇨·특수폐수 처리 설비 및 공정 고도화, 해외 현지화
-공식 핵심 기술 및 제품군:
-1) 전처리 스크린(다단·고효율 스크린, 3방향 스크린 등) 기반 유입부하 경감 (공공하수·분뇨처리시설 현장 맞춤형)
-2) 물질분리장치 기반 반송오니 농축 및 최적 하수처리시스템
-3) ESSA 공법 및 SBR 공법 기반 병원폐수 등 특수폐수 처리 및 동남아 등 해외 현지화"""
+보유 기술 및 제품군:
+- 에싸플러스 공법
+- 물질분리장치
+- 스크린
+- 압력식 여과기
+- 환경전문공사업
+- 개인하수처리시설
+- 공공하수도 관리대행업"""
 
 
 def make_id(keyword: str) -> str:
@@ -160,7 +163,7 @@ def collect_web_data(kw: str, today: dt.date) -> tuple[str, str, list[tuple[str,
     exclude = "-site:blog.naver.com -site:cafe.naver.com -site:tistory.com -site:youtube.com -site:kin.naver.com"
 
     news_queries = [
-        (f'"{kw}" ("수처리" OR "하수" OR "폐수" OR "오니" OR "스크린" OR "SBR" OR "환경") {exclude}', "qdr:m3"),
+        (f'"{kw}" ("수처리" OR "하수" OR "폐수" OR "오니" OR "스크린" OR "여과기" OR "환경") {exclude}', "qdr:m3"),
         (f'"{kw}" ("실증" OR "상용화" OR "특허" OR "기술개발" OR "해외진출") {today.year} {exclude}', "qdr:m6"),
     ]
     gov_queries = build_expanded_gov_queries(kw, today.year)
@@ -168,7 +171,7 @@ def collect_web_data(kw: str, today: dt.date) -> tuple[str, str, list[tuple[str,
     seen_urls: set[str] = set()
     news_docs: list[str] = []
     gov_docs: list[str] = []
-    sources: list[tuple[str, str, str]] = []  # (title, url, date_str)
+    sources: list[tuple[str, str, str]] = []
 
     for q, tbs in news_queries:
         for item in search_serper(q, num=8, tbs=tbs):
@@ -267,7 +270,7 @@ def build_prompt(kw, bg, title, today, theme, news_text, gov_text):
 - 본문 문장 뒤에는 긴 URL을 직접 넣지 말고, 항목 끝에는 `[2-1]`, `[2-2]`처럼 짧은 번호만 붙인다.
 
 ## 3. ㈜에싸 R&D 적용 시사점 및 체크포인트
-- 공식 보유 기술·제품군(전처리 스크린, 물질분리장치·반송오니 농축, ESSA 공법·SBR 공법 및 해외 현지화) 기준 차기 R&D 기획, 공정 고도화, 실증·사업화 아이디어 및 실행 체크포인트를 정리한다.
+- 타사 사례나 무관한 외부 이슈를 억지로 끌어오지 말고, ㈜에싸 보유 기술 및 제품군(에싸플러스 공법, 물질분리장치, 스크린, 압력식 여과기, 환경전문공사업, 개인하수처리시설, 공공하수도 관리대행업)과 물분야 중심으로만 차기 R&D 기획, 공정 고도화, 실증·사업화 아이디어 및 실행 체크포인트를 작성한다.
 - 본문에는 긴 URL을 넣지 않는다.
 
 ## 4. 키워드 관련 R&D 사업
