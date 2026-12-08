@@ -27,7 +27,8 @@ THEMES = [
 ]
 
 PROFILE = """[기준 기업·기술 프로필: ㈜에싸 (ESSA, www.essa.co.kr)]
-보유 기술 및 제품군:
+주력 분야: 하수·분뇨·특수폐수 처리 설비 및 공정 고도화, 해외 현지화
+공식 핵심 기술 및 사업 영역:
 - 에싸플러스 공법
 - 물질분리장치
 - 스크린
@@ -163,8 +164,8 @@ def collect_web_data(kw: str, today: dt.date) -> tuple[str, str, list[tuple[str,
     exclude = "-site:blog.naver.com -site:cafe.naver.com -site:tistory.com -site:youtube.com -site:kin.naver.com"
 
     news_queries = [
-        (f'"{kw}" ("수처리" OR "하수" OR "폐수" OR "오니" OR "스크린" OR "여과기" OR "환경") {exclude}', "qdr:m3"),
-        (f'"{kw}" ("실증" OR "상용화" OR "특허" OR "기술개발" OR "해외진출") {today.year} {exclude}', "qdr:m6"),
+        (f'"{kw}" ("수처리" OR "하수" OR "폐수" OR "오니" OR "스크린" OR "여과기" OR "환경") {exclude}', "qdr:w"),
+        (f'"{kw}" ("수처리" OR "하수" OR "폐수" OR "실증" OR "상용화" OR "기술개발") {today.year} {exclude}', "qdr:m3"),
     ]
     gov_queries = build_expanded_gov_queries(kw, today.year)
 
@@ -232,13 +233,15 @@ def collect_web_data(kw: str, today: dt.date) -> tuple[str, str, list[tuple[str,
 
 def sanitize_unverified_links(markdown_text: str, allowed_urls: set[str]) -> str:
     def replace_link(match: re.Match) -> str:
-        label = match.group(1)
+        label = match.group(1).replace("\\|", "|").strip()
         url = match.group(2).strip()
         if url in allowed_urls:
             return f"[{label}]({url})"
         return label
 
-    return re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", replace_link, markdown_text)
+    cleaned = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", replace_link, markdown_text)
+    cleaned = cleaned.replace("\\|", "|")
+    return cleaned
 
 
 def build_prompt(kw, bg, title, today, theme, news_text, gov_text):
@@ -263,38 +266,40 @@ def build_prompt(kw, bg, title, today, theme, news_text, gov_text):
 
 ## 1. 최신 기술 및 연구 동향
 - 기준일({today_str}) 기준 최근 3~4일 이내 신규 동향을 최우선으로 반영하고, 검색 결과에서 확인된 구체적 사실만 작성한다.
-- 가독성을 위해 본문 문장 뒤에는 긴 URL을 직접 넣지 말고, 항목 끝에는 `[1-1]`, `[1-2]`처럼 짧은 번호만 붙인다.
+- 가독성을 위해 본문 문장 뒤에는 긴 URL을 직접 넣지 말고, 각 항목 끝에 `[1-1]`, `[1-2]`처럼 짧은 번호를 붙인다.
 
 ## 2. 주요 기업·기관 움직임
 - 실제 확인된 기업·기관·연구기관의 동향을 작성한다.
-- 본문 문장 뒤에는 긴 URL을 직접 넣지 말고, 항목 끝에는 `[2-1]`, `[2-2]`처럼 짧은 번호만 붙인다.
+- 본문 문장 뒤에는 긴 URL을 직접 넣지 말고, 각 항목 끝에 `[2-1]`, `[2-2]`처럼 짧은 번호를 붙인다.
 
 ## 3. ㈜에싸 R&D 적용 시사점 및 체크포인트
-- 타사 사례나 무관한 외부 이슈를 억지로 끌어오지 말고, ㈜에싸 보유 기술 및 제품군(에싸플러스 공법, 물질분리장치, 스크린, 압력식 여과기, 환경전문공사업, 개인하수처리시설, 공공하수도 관리대행업)과 물분야 중심으로만 차기 R&D 기획, 공정 고도화, 실증·사업화 아이디어 및 실행 체크포인트를 작성한다.
-- 본문에는 긴 URL을 넣지 않는다.
+- 타사 사례나 무관한 외부 이슈를 억지로 끌어오지 말고, ㈜에싸 보유 기술 및 사업 영역(에싸플러스 공법, 물질분리장치, 스크린, 압력식 여과기, 환경전문공사업, 개인하수처리시설, 공공하수도 관리대행업)과 물분야 중심으로 차기 R&D 기획, 공정 고도화, 실증·사업화 아이디어 및 실행 체크포인트를 작성한다.
+- 각 항목 끝에는 관련 근거 번호(`[1-1]`, `[2-1]` 등)를 붙이되, 검색 결과에 없는 외부 사례나 추측은 쓰지 않는다.
 
 ## 4. 키워드 관련 R&D 사업
 ### 4-1. 접수 진행 중 또는 일정 확인 사업 (기준일: {today_str})
 - 기후에너지환경부(환경부)·한국환경산업기술원(KEITI) 주관 중소기업 적합 과제를 최상단에 배치하고, 기준일({today_str}) 기준 마감일이 지나지 않았거나 진행·예정인 사업만 표로 작성한다.
 - 열 구성: `| 사업명 | 주관기관 | 공고·접수 기간 | 링크 |`
 - 공고·접수 기간 열에는 `공고일: ... / 접수 시작일: ... / 접수 마감일: ...` 형태로 상세히 적고, 누락된 항목은 `'확인 불가'`로 표기한다.
+- 링크 열에는 반드시 검색 결과에서 확인된 실제 URL을 `[상세보기](URL)` 형태로 넣는다.
 - 없으면 `현재 검색 결과에서 확인된 진행·예정 R&D 사업 공고가 없습니다.`라고 적는다.
 
 ### 4-2. 마감일 경과 및 과거 공고 (별도 분리 표기)
 - 기준일({today_str}) 이전 접수 마감일이 지났거나 과거 회차·연도 공고는 이 표에 별도로 모은다.
 - 열 구성: `| 사업명 | 주관기관 | 공고·접수 기간 | 링크 |`
-- 공고·접수 기간 열에는 `공고일: ... / 접수 시작일: ... / 접수 마감일: ... (마감 경과)` 형태로 적고, 누락된 항목은 `'확인 불가'`로 표기한다.
+- 공고·접수 기간 열에는 `공고일: ... / 접수 시작일: ... / 접수 마감일: ...` 형태로 적고, 실제로 마감일이 지났음이 확인된 경우에만 `(마감 경과)`를 붙인다. 누락된 항목은 `'확인 불가'`로 표기한다.
+- 링크 열에는 반드시 검색 결과에서 확인된 실제 URL을 `[상세보기](URL)` 형태로 넣는다.
 - 없으면 `기준일({today_str}) 기준 신청기간이 지난 것으로 확인된 별도 공고가 없습니다.`라고 적는다.
 
-## 검증된 출처 목록
-- 본문에 사용된 출처들을 아래 형식으로 빠짐없이 정리한다.
-- 각 줄마다 **어느 항목(`1-1`, `2-2`, `4-1` 등)의 어떤 내용에 쓰인 출처인지**를 먼저 적고, 이어서 제목·발행일·URL을 표기한다.
+## 전체 출처 목록
+- 본문(1~4번)에 사용된 모든 출처를 빠짐없이 정리한다.
+- 각 줄마다 **어느 항목(`1-1`, `2-1`, `3-1`, `4-1`, `4-2` 등)의 어떤 내용에 쓰인 출처인지**를 먼저 적고, 제목, 발행일, URL을 표기한다.
 - 형식: `- **[1-1] (어떤 내용의 출처인지 요약)** — [제목](URL) | 발행일: YYYY-MM-DD(또는 확인 불가)`
 
 [절대 엄수 규칙]
-1. 검색 결과에 없는 사실·사업명·날짜·수치·URL은 절대 지어내지 않는다.
-2. 1·2·3번 본문에는 `https://` 전체 주소를 길게 나열하지 말고, 출처는 반드시 하단 `검증된 출처 목록`에 위치·내용 설명과 함께 모은다.
-3. URL은 검색 결과에 나온 값만 그대로 사용하고, 한국어로 작성한다."""
+1. 검색 결과에 없는 사실·사업명·날짜·수치·URL·발행일은 절대 지어내지 않는다. 한 스니펫의 내용을 다른 출처에 잘못 연결하지 않는다.
+2. 1·2·3번 본문에는 `https://` 전체 주소를 길게 나열하지 말고, 출처는 반드시 하단 `전체 출처 목록`에 위치·내용 설명과 함께 모은다.
+3. 표의 링크 열과 `전체 출처 목록`의 URL은 반드시 검색 결과에 나온 값만 그대로 사용하고, 한국어로 작성한다."""
 
 
 def main():
@@ -339,12 +344,12 @@ def main():
     raw_text = resp.text or "보고서 생성 실패"
     text = sanitize_unverified_links(raw_text, allowed_urls)
 
-    if "## 검증된 출처 목록" not in text and sources:
+    if "## 전체 출처 목록" not in text and sources:
         src_lines = [
             f"- **[수집자료] 검색 수집 출처** — [{t}]({u}) | 발행일: {d}"
             for t, u, d in sources
         ]
-        text += "\n\n## 검증된 출처 목록\n" + "\n".join(src_lines)
+        text += "\n\n## 전체 출처 목록\n" + "\n".join(src_lines)
 
     (OUT / target["id"]).mkdir(parents=True, exist_ok=True)
     (OUT / rel).write_text(text, "utf-8")
